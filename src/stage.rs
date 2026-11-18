@@ -96,7 +96,7 @@ impl StageRef {
 
     #[must_use]
     pub fn stage_type(&self) -> ffi::StageSignature {
-        unsafe { ffi::cmsStageType(self.as_ptr()) }
+        unsafe { ffi::maybe_enum::cmsStageType(self.as_ptr()).try_into().unwrap() }
     }
 }
 

@@ -136,7 +136,7 @@ impl<Ctx: Context> Profile<Ctx> {
     #[inline]
     #[must_use]
     pub fn device_class(&self) -> ProfileClassSignature {
-        unsafe { ffi::cmsGetDeviceClass(self.handle) }
+        unsafe { ffi::maybe_enum::cmsGetDeviceClass(self.handle).try_into().unwrap_or_default() }
     }
 
     /// Sets the device class signature in profile header.
@@ -253,7 +253,7 @@ impl<Ctx: Context> Profile<Ctx> {
     #[inline]
     #[must_use]
     pub fn header_rendering_intent(&self) -> Intent {
-        unsafe { ffi::cmsGetHeaderRenderingIntent(self.handle) }
+        unsafe { ffi::maybe_enum::cmsGetHeaderRenderingIntent(self.handle).try_into().unwrap_or_default() }
     }
 
     #[inline]
@@ -265,7 +265,7 @@ impl<Ctx: Context> Profile<Ctx> {
     #[inline]
     #[must_use]
     pub fn pcs(&self) -> ColorSpaceSignature {
-        unsafe { ffi::cmsGetPCS(self.handle) }
+        unsafe { ffi::maybe_enum::cmsGetPCS(self.handle).try_into().unwrap_or_default() }
     }
 
     /// Sets the profile connection space signature in profile header, using ICC convention.
@@ -304,7 +304,7 @@ impl<Ctx: Context> Profile<Ctx> {
         }
         Some(data.into_iter()
             .take_while(|&c| c > 0)
-            .map(|c| std::char::from_u32(c as u32).unwrap())
+            .map(|c| std::char::from_u32(c as u32).unwrap_or(char::REPLACEMENT_CHARACTER))
             .collect())
     }
 
@@ -328,7 +328,7 @@ impl<Ctx: Context> Profile<Ctx> {
     pub fn tag_signatures(&self) -> Vec<TagSignature> {
         unsafe {
             (0..ffi::cmsGetTagCount(self.handle))
-                .map(|n| ffi::cmsGetTagSignature(self.handle, n as u32))
+                .map(|n| ffi::maybe_enum::cmsGetTagSignature(self.handle, n as u32).try_into().unwrap_or_default())
                 .collect()
         }
     }
@@ -366,8 +366,7 @@ impl<Ctx: Context> Profile<Ctx> {
     #[must_use]
     pub fn color_space(&self) -> ColorSpaceSignature {
         unsafe {
-            let v = ffi::cmsGetColorSpace(self.handle);
-            if 0 != v as u32 { v } else { ColorSpaceSignature::Sig1colorData }
+            ffi::maybe_enum::cmsGetColorSpace(self.handle).try_into().unwrap_or(ColorSpaceSignature::Sig1colorData)
         }
     }
 
@@ -671,4 +670,14 @@ fn unwind_safety() {
     std::panic::catch_unwind(|| {
         let _p = profile;
     }).unwrap();
+}
+
+#[test]
+fn color_space_valid() {
+    let mut icc = Profile::new_srgb().icc().unwrap();
+    icc[16..20].copy_from_slice(b"ZZZZ"); // colorSpace
+    icc[64..68].copy_from_slice(&0x1000u32.to_be_bytes()); // renderingIntent
+    let p = Profile::new_icc(&icc).unwrap();
+
+    assert_eq!(p.color_space(), ColorSpaceSignature::Sig1colorData);
 }
