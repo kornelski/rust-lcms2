@@ -57,11 +57,11 @@ impl Tag<'_> {
                 &Tag::CIEXYZ(data),
             ) => byte_ptr::<ffi::CIEXYZ>(data),
             (
-                ViewingCondDescTag | CharTargetTag | CopyrightTag | DeviceMfgDescTag | DeviceModelDescTag | ProfileDescriptionTag | ProfileDescriptionMLTag | ScreeningDescTag,
+                ViewingCondDescTag | CharTargetTag | CopyrightTag | DeviceMfgDescTag | DeviceModelDescTag | ProfileDescriptionTag | ProfileDescriptionMLTag | ScreeningDescTag | CrdInfoTag,
                 &Tag::MLU(data),
             ) => data.as_ptr().cast(),
             (ChromaticityTag | ChromaticAdaptationTag, &Tag::CIExyYTRIPLE(data)) => byte_ptr::<ffi::CIExyYTRIPLE>(data),
-            (ColorantTableTag | ColorantTableOutTag | CrdInfoTag | NamedColor2Tag, &Tag::NamedColorList(data)) => {
+            (ColorantTableTag | ColorantTableOutTag | NamedColor2Tag, &Tag::NamedColorList(data)) => {
                 data.as_ptr().cast()
             },
             (DataTag | Ps2CRD0Tag | Ps2CRD1Tag | Ps2CRD2Tag | Ps2CRD3Tag | Ps2CSATag, &Tag::ICCData(data)) => {
@@ -105,6 +105,7 @@ impl Tag<'_> {
                 RedColorantTag => cast(data).map(Tag::CIEXYZ).unwrap_or(Tag::None),
                 CharTargetTag |
                 CopyrightTag |
+                CrdInfoTag |
                 DeviceMfgDescTag |
                 DeviceModelDescTag |
                 ProfileDescriptionTag |
@@ -115,7 +116,6 @@ impl Tag<'_> {
                 ChromaticAdaptationTag => cast(data).map(Tag::CIExyYTRIPLE).unwrap_or(Tag::None),
                 ColorantTableTag |
                 ColorantTableOutTag |
-                CrdInfoTag |
                 NamedColor2Tag => Tag::NamedColorList(NamedColorListRef::from_ptr(aligned_mut(data))),
                 DataTag |
                 Ps2CRD0Tag |

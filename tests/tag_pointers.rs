@@ -118,6 +118,30 @@ fn vcgt_tag_roundtrip() {
     }
 }
 
+#[test]
+fn crdi_tag_is_mlu() {
+    let mut p = Profile::new_srgb();
+    let mut info = MLU::new(5);
+    info.set_text("crd info", Locale::none());
+    assert!(p.write_tag(TagSignature::CrdInfoTag, Tag::MLU(&info)));
+
+    let icc = p.icc().unwrap();
+    let offset = find_tag(&icc, TagSignature::CrdInfoTag);
+    assert_eq!(&icc[offset..offset + 4], b"crdi", "type signature");
+
+    match Profile::new_icc(&icc).unwrap().read_tag(TagSignature::CrdInfoTag) {
+        Tag::MLU(mlu) => assert_eq!("crd info", mlu.text_ascii(Locale::none()).unwrap()),
+        _ => panic!(),
+    }
+}
+
+#[test]
+fn crdi_tag_rejects_named_color_list() {
+    let mut p = Profile::new_srgb();
+    let list = NamedColorList::new(0, 3, "", "").unwrap();
+    assert!(!p.write_tag(TagSignature::CrdInfoTag, Tag::NamedColorList(&list)));
+}
+
 /// Finds a tag entry in a serialized ICC profile and returns the offset of its
 /// 4-byte type signature. Tag table entries are 12 bytes each (`TagBase`).
 fn find_tag(icc: &[u8], sig: TagSignature) -> usize {

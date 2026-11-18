@@ -24,7 +24,7 @@ impl MLU {
         unsafe {
             let handle = ffi::cmsMLUalloc(ptr::null_mut(), items.try_into().unwrap());
             assert!(!handle.is_null());
-            MLU::from_ptr(handle)
+            Self::from_ptr(handle)
         }
     }
 }
@@ -35,7 +35,7 @@ impl MLURef {
         let Ok(cstr) = CString::new(text) else { return false };
         unsafe {
             ffi::cmsMLUsetASCII(
-                (self as *mut Self).cast(),
+                std::ptr::from_mut::<Self>(self).cast(),
                 locale.language_ptr(),
                 locale.country_ptr(),
                 cstr.as_ptr(),
