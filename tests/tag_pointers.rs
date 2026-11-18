@@ -30,7 +30,7 @@ fn colorimetric_intent_image_state_roundtrip() {
     assert_eq!(&icc[offset + 8..offset + 12], b"scoe", "state value");
     match p.read_tag(TagSignature::ColorimetricIntentImageStateTag) {
         Tag::ColorimetricIntentImageState(s) => {
-            assert_eq!(s, lcms2_sys::ffi::ColorimetricIntentImageState::SceneColorimetryEstimates)
+            assert_eq!(s, lcms2_sys::ffi::ColorimetricIntentImageState::SceneColorimetryEstimates);
         },
         t => panic!("expected Tag::ColorimetricIntentImageState, got {t:?}"),
     }

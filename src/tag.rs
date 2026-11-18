@@ -1,11 +1,13 @@
 use crate::*;
+use std::mem;
 use std::ptr;
 use foreign_types::ForeignTypeRef;
 
-unsafe fn cast<T>(ptr: *const u8) -> &'static T {
-    unsafe {
-        assert!(0 == ptr.align_offset(align_of::<T>()), "Tag data pointer must be aligned");
-        &*ptr.cast::<T>()
+unsafe fn cast<'a, T>(ptr: *const u8) -> Option<&'a T> {
+    if 0 == ptr.align_offset(align_of::<T>()) {
+        unsafe { ptr.cast::<T>().as_ref() }
+    } else {
+        None
     }
 }
 
@@ -17,6 +19,19 @@ fn byte_ptr<T>(ptr: &T) -> *const u8 {
 unsafe fn aligned_mut<T>(ptr: *const u8) -> *mut T {
     assert!(0 == ptr.align_offset(align_of::<T>()), "Tag data pointer must be aligned");
     ptr.cast_mut().cast::<T>()
+}
+
+unsafe fn read_u32_enum_tag<T: TryFrom<u32>>(data: *const u8) -> Option<T> {
+    assert_eq!(4, size_of::<T>());
+    T::try_from(unsafe { data.cast::<u32>().read_unaligned() }).ok()
+}
+
+macro_rules! check_enum_field {
+    ($val:expr, $struct_ty:ty, $field:ident, $enum_ty:ty) => {{
+        let struct_ptr: *const $struct_ty = $val;
+        let field_ptr = struct_ptr.cast::<u8>().add(mem::offset_of!($struct_ty, $field));
+        read_u32_enum_tag::<$enum_ty>(field_ptr).is_some()
+    }};
 }
 
 impl Tag<'_> {
@@ -87,7 +102,7 @@ impl Tag<'_> {
                 LuminanceTag |
                 MediaBlackPointTag |
                 MediaWhitePointTag |
-                RedColorantTag => Tag::CIEXYZ(cast(data)),
+                RedColorantTag => cast(data).map(Tag::CIEXYZ).unwrap_or(Tag::None),
                 CharTargetTag |
                 CopyrightTag |
                 DeviceMfgDescTag |
@@ -97,7 +112,7 @@ impl Tag<'_> {
                 ScreeningDescTag |
                 ViewingCondDescTag => Tag::MLU(MLURef::from_ptr(aligned_mut(data))),
                 ChromaticityTag |
-                ChromaticAdaptationTag => Tag::CIExyYTRIPLE(cast(data)),
+                ChromaticAdaptationTag => cast(data).map(Tag::CIExyYTRIPLE).unwrap_or(Tag::None),
                 ColorantTableTag |
                 ColorantTableOutTag |
                 CrdInfoTag |
@@ -108,7 +123,7 @@ impl Tag<'_> {
                 Ps2CRD2Tag |
                 Ps2CRD3Tag |
                 Ps2CSATag |
-                Ps2RenderingIntentTag => Tag::ICCData(cast(data)),
+                Ps2RenderingIntentTag => cast(data).map(Tag::ICCData).unwrap_or(Tag::None),
                 AToB0Tag |
                 AToB1Tag |
                 AToB2Tag |
@@ -132,16 +147,47 @@ impl Tag<'_> {
                 GreenTRCTag |
                 RedTRCTag => Tag::ToneCurve(ToneCurveRef::from_ptr(aligned_mut(data))),
                 ColorimetricIntentImageStateTag  => {
-                    Tag::ColorimetricIntentImageState(data.cast::<ffi::ColorimetricIntentImageState>().read_unaligned())
+                    read_u32_enum_tag::<ffi::ColorimetricIntentImageState>(data).map(Tag::ColorimetricIntentImageState).unwrap_or(Tag::None)
                 },
                 PerceptualRenderingIntentGamutTag | SaturationRenderingIntentGamutTag => {
-                    Tag::Intent(data.cast::<Intent>().read_unaligned())
+                    read_u32_enum_tag::<Intent>(data).map(Tag::Intent).unwrap_or(Tag::None)
                 },
-                TechnologyTag => Tag::Technology(data.cast::<ffi::TechnologySignature>().read_unaligned()),
-                MeasurementTag => Tag::ICCMeasurementConditions(cast(data)),
-                ProfileSequenceDescTag | ProfileSequenceIdTag => Tag::SEQ(cast(data)),
-                ScreeningTag => Tag::Screening(cast(data)),
-                UcrBgTag => Tag::UcrBg(cast(data)),
+                TechnologyTag => read_u32_enum_tag::<ffi::TechnologySignature>(data).map(Tag::Technology).unwrap_or(Tag::None),
+                ViewingConditionsTag => {
+                    if check_enum_field!(data.cast::<ffi::ICCViewingConditions>(), ffi::ICCViewingConditions, IlluminantType, ffi::IlluminantType) {
+                        cast(data).map(Tag::ICCViewingConditions).unwrap_or(Tag::None)
+                    } else {
+                        Tag::None
+                    }
+                }
+                MeasurementTag => {
+                    if check_enum_field!(data.cast::<ffi::ICCMeasurementConditions>(), ffi::ICCMeasurementConditions, IlluminantType, ffi::IlluminantType) {
+                        cast(data).map(Tag::ICCMeasurementConditions).unwrap_or(Tag::None)
+                    } else {
+                        Tag::None
+                    }
+                },
+                ProfileSequenceDescTag | ProfileSequenceIdTag => {
+                    cast(data).filter(|seq: &&ffi::SEQ| {
+                        check_enum_field!(seq.seq, ffi::PSEQDESC, technology, ffi::TechnologySignature)
+                    }).map(Tag::SEQ).unwrap_or(Tag::None)
+                },
+                ScreeningTag => {
+                    let ch = data.add(mem::offset_of!(ffi::Screening, Channels)).cast::<ffi::ScreeningChannel>();
+                    let ok = (0..16).all(|i| {
+                        check_enum_field!(ch.add(i), ffi::ScreeningChannel, SpotShape, ffi::SpotShape)
+                    });
+                    if ok {
+                        cast(data).map(|s: &ffi::Screening| {
+                            // typecheck for unsafe above
+                            let _: &[ffi::ScreeningChannel; 16] = &s.Channels;
+                            Tag::Screening(s)
+                        }).unwrap_or(Tag::None)
+                    } else {
+                        Tag::None
+                    }
+                },
+                UcrBgTag => cast(data).map(Tag::UcrBg).unwrap_or(Tag::None),
                 VcgtTag => {
                     let ptrs = data.cast::<*mut u8>(); // array of pointers
                     Tag::VcgtCurves([
@@ -150,9 +196,8 @@ impl Tag<'_> {
                         ToneCurveRef::from_ptr(aligned_mut(*ptrs.add(2))),
                     ])
                 },
-                ViewingConditionsTag => Tag::ICCViewingConditions(cast(data)),
-                CicpTag => Tag::VideoSignal(cast(data)),
-                MHC2Tag => Tag::MHC2(cast(data)),
+                CicpTag => cast(data).map(Tag::VideoSignal).unwrap_or(Tag::None),
+                MHC2Tag => cast(data).map(Tag::MHC2).unwrap_or(Tag::None),
                 _ => Tag::None,
             }
         }
