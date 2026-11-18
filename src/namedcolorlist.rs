@@ -30,8 +30,8 @@ impl NamedColorList {
         unsafe {
             Error::if_null(ffi::cmsAllocNamedColorList(
                 ptr::null_mut(),
-                spot_colors as u32,
-                colorant_count as u32,
+                spot_colors.try_into().map_err(|_| Error::MissingData)?,
+                colorant_count.try_into().map_err(|_| Error::MissingData)?,
                 prefix.as_ptr().cast(),
                 suffix.as_ptr().cast(),
             )) // char sign difference
@@ -65,7 +65,7 @@ impl NamedColorListRef {
         let ok = unsafe {
             0 != ffi::cmsNamedColorInfo(
                 self.as_ptr(),
-                index as u32,
+                index.try_into().ok()?,
                 name.as_mut_ptr(),
                 prefix.as_mut_ptr(),
                 suffix.as_mut_ptr(),

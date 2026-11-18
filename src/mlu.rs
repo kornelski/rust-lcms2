@@ -22,7 +22,7 @@ impl MLU {
     #[must_use]
     pub fn new(items: usize) -> Self {
         unsafe {
-            let handle = ffi::cmsMLUalloc(ptr::null_mut(), items as u32);
+            let handle = ffi::cmsMLUalloc(ptr::null_mut(), items.try_into().unwrap());
             assert!(!handle.is_null());
             MLU::from_ptr(handle)
         }

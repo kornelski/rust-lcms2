@@ -24,7 +24,11 @@ impl Pipeline {
     /// Allocates an empty pipeline. Final Input and output channels must be specified at creation time.
     pub fn new(input_channels: usize, output_channels: usize) -> LCMSResult<Self> {
         unsafe {
-            Error::if_null(ffi::cmsPipelineAlloc(ptr::null_mut(), input_channels as u32, output_channels as u32))
+            Error::if_null(ffi::cmsPipelineAlloc(
+                ptr::null_mut(),
+                input_channels.try_into().map_err(|_| Error::MissingData)?,
+                output_channels.try_into().map_err(|_| Error::MissingData)?
+            ))
         }
     }
 }

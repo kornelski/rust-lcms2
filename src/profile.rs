@@ -297,7 +297,7 @@ impl<Ctx: Context> Profile<Ctx> {
                                              locale.language_ptr(),
                                              locale.country_ptr(),
                                              data.as_mut_ptr(),
-                                             len as u32);
+                                             len.try_into().ok()?);
             if 0 == res {
                 return None;
             }
@@ -468,7 +468,11 @@ impl<Ctx: Context> Profile<Ctx> {
             return Err(Error::MissingData);
         }
         Self::new_handle(unsafe {
-            ffi::cmsOpenProfileFromMemTHR(context.as_ref().as_ptr(), data.as_ptr().cast::<c_void>(), data.len() as u32)
+            ffi::cmsOpenProfileFromMemTHR(
+                context.as_ref().as_ptr(),
+                data.as_ptr().cast::<c_void>(),
+                data.len().try_into().map_err(|_| Error::ObjectCreationError)?,
+            )
         })
     }
 
